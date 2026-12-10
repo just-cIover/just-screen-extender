@@ -67,7 +67,7 @@ SIDE_TEXT = {'destra': 'a destra', 'sinistra': 'a sinistra', 'sopra': 'sopra', '
 LOW_BATTERY = 15      # % below which I warn that the device battery is almost empty
 MIN_HEIGHT_PT = 768    # minimum screen height for Windows, in points (pixels / scaling)
 DISPLAY_GAP = 3      # minimum seconds between two screen configuration changes
-KEYBOARD_WAIT = 0.4  # s after a Pencil tap before checking whether a text field got the focus
+KEYBOARD_WAIT = 0.4  # s after a tap before checking whether a text field got the focus
 RELOAD_WAIT = 8      # seconds to wait after restarting the driver
 
 
@@ -327,15 +327,16 @@ class Session:
             c.need_key = False
             c.wake.set()
 
-    async def check_keyboard(self):
-        """Pencil tap: if a text cursor is now shown on this device's screen, the device opens its
+    async def check_keyboard(self, how):
+        """Tap with the Pencil or a finger: if a text cursor is now shown on this device's screen, the device opens its
         keyboard; if it's gone (tap outside the field), the device closes the keyboard opened from here."""
         await asyncio.sleep(KEYBOARD_WAIT)  # the program needs a moment to move the focus to the field
         dev = self.device_name()
         editing = bool(dev and self.app.caret.editing_on(dev))
         if editing:
             if not self.keyboard_open:
-                log('campo di testo toccato con la Pencil: apro la tastiera', self.name)
+                log(f'campo di testo toccato con {"il dito" if how == "dito" else "la Pencil"}: apro la tastiera',
+                    self.name)
             self.notify({'t': 'tastiera', 'apri': True})
         elif self.keyboard_open:
             self.notify({'t': 'tastiera', 'apri': False})
@@ -448,6 +449,8 @@ class Session:
         pad = self.pad
         if t == 'p':
             pad.touch(d['e'], d['id'], d['x'], d['y'])
+            if d['e'] == 'u' and pad.finger_tap:
+                asyncio.create_task(self.check_keyboard('dito'))
         elif t == 'm':
             pad.mouse(d['e'], d.get('b', 0), d['x'], d['y'])
         elif t == 'w':
@@ -467,7 +470,7 @@ class Session:
                 c.queue.appendleft(json.dumps({'t': 'penna', 'uso': use}))
                 c.wake.set()
             if d['e'] == 'u' and pad.pen_tap and (pad.pen_as_finger or not self.app.injector.pen.ok):
-                asyncio.create_task(self.check_keyboard())
+                asyncio.create_task(self.check_keyboard('Pencil'))
         elif t == 'ping':
             c.push_text(json.dumps({'t': 'pong', 'ts': d.get('ts'), 'drop': c.dropped,
                                     'restarts': self.capture.restarts}))

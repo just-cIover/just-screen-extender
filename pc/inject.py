@@ -79,7 +79,7 @@ def _px(rect, nx, ny):
     return x + round(nx * (w - 1)), y + round(ny * (h - 1))
 
 
-TAP_TIME = 0.6   # s: a Pencil touch shorter than this...
+TAP_TIME = 0.6   # s: a touch (Pencil or finger) shorter than this...
 TAP_MOVE = 24    # px: ...that moves less than this is a tap
 
 
@@ -95,6 +95,8 @@ class Pad:
         self.pen_app = ''  # program under the tip at the last touch-down
         self.pen_down = None  # (time, x, y) of the last touch-down, to recognize a tap
         self.pen_tap = False  # the last stroke was a tap (short and still), not a drag
+        self.finger_down = {}  # touch id -> (time, x, y) of its touch-down
+        self.finger_tap = False  # the finger just lifted was a tap
 
     def point(self, nx, ny):
         """Screen coordinates (pixels) of a normalized point, or None if the screen is off."""
@@ -106,7 +108,14 @@ class Pad:
     def touch(self, ev, pid, nx, ny):
         self.last_touch = time.monotonic()
         if self.rect:
-            self.hub.touch(ev, (id(self), pid), *_px(self.rect, nx, ny))
+            x, y = _px(self.rect, nx, ny)
+            if ev == 'd':
+                self.finger_down[pid], self.finger_tap = (time.monotonic(), x, y), False
+            elif ev in ('u', 'c'):
+                t0, x0, y0 = self.finger_down.pop(pid, (0, x, y))
+                self.finger_tap = (ev == 'u' and time.monotonic() - t0 < TAP_TIME
+                                   and abs(x - x0) + abs(y - y0) <= TAP_MOVE)
+            self.hub.touch(ev, (id(self), pid), x, y)
 
     def mouse(self, ev, button, nx, ny):
         if self.rect:

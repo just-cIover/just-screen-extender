@@ -1,6 +1,8 @@
 {
   "nota": "English translation of the interface. Key: the exact Italian text, with {} in place of the changing parts. Value: English, with {} in order or {1}, {2}... Used by the server (lingua.py), the PC window and the web page (lingua.js).",
   "valori": {
+    "il dito": "a finger",
+    "la Pencil": "the Pencil",
     "Massima": "Best",
     "Fluida": "Smooth",
     "Media": "Medium",
@@ -344,7 +346,7 @@
     "Rimetto lo schermo di {} al suo posto": "Putting the screen of {} back in its place",
     "Rimetto la risoluzione {}x{} per {}": "Restoring resolution {}x{} for {}",
     "Spengo lo schermo di {}": "Turning off the screen of {}",
-    "campo di testo toccato con la Pencil: apro la tastiera": "text field tapped with the Pencil: opening the keyboard",
+    "campo di testo toccato con {}: apro la tastiera": "text field tapped with {}: opening the keyboard",
     "{} passa a uno schermo virtuale libero (posizione e ridimensionamento restano)": "{} moves to a free virtual screen (position and scaling are kept)",
     "Tolgo dal driver gli schermi virtuali non più usati: ne restano {}": "Removing the virtual screens no longer used from the driver: {} left",
     "Sposto lo schermo di {} {} del monitor (spinta del mouse)": "Moving the screen of {} {} the monitor (mouse push)",
