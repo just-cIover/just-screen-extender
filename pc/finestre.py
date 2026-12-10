@@ -435,6 +435,52 @@ class StartFollower:
                 user32.UnhookWinEvent(h)
 
 
+EVENT_OBJECT_HIDE, EVENT_OBJECT_LOCATIONCHANGE = 0x8003, 0x800B
+OBJID_CARET = -8
+
+
+class CaretWatcher:
+    """Knows whether a text cursor (caret) is shown, and in which window. Windows announces it when
+    the caret appears, moves or disappears: classic programs with their caret, and Chromium-based
+    programs (Edge, Chrome, Obsidian...) for screen readers. Used to open the keyboard on the device
+    when the Pencil taps a text field."""
+
+    def __init__(self):
+        self.hwnd = None   # window with the caret shown, None if there's none
+        self.at = 0.0      # last change
+
+    def _on_event(self, hook, event, hwnd, obj, child, thread, ms):
+        if obj != OBJID_CARET:
+            return
+        if event == EVENT_OBJECT_HIDE:
+            if hwnd == self.hwnd or not hwnd:
+                self.hwnd = None
+        elif hwnd:
+            self.hwnd = hwnd
+        self.at = time.monotonic()
+
+    def editing_on(self, device):
+        """True if the caret is shown in a window on this screen (\\\\.\\DISPLAYn)."""
+        h = self.hwnd
+        if not h or not user32.IsWindow(h) or not user32.IsWindowVisible(user32.GetAncestor(h, 2) or h):
+            return False
+        return _monitor_rects(user32.MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST))[0] == device
+
+    def run(self, stop=None):
+        cb = WINEVENTPROC(self._on_event)  # reference kept alive while the loop runs
+        hook = user32.SetWinEventHook(EVENT_OBJECT_SHOW, EVENT_OBJECT_LOCATIONCHANGE, None, cb, 0, 0, 0)
+        msg = wintypes.MSG()
+        try:
+            while not (stop and stop.is_set()):
+                user32.MsgWaitForMultipleObjects(0, None, False, 200, 0x04FF)  # QS_ALLINPUT
+                while user32.PeekMessageW(ctypes.byref(msg), None, 0, 0, 1):  # PM_REMOVE
+                    user32.TranslateMessage(ctypes.byref(msg))
+                    user32.DispatchMessageW(ctypes.byref(msg))
+        finally:
+            if hook:
+                user32.UnhookWinEvent(hook)
+
+
 if __name__ == '__main__':
     for m in monitors.list_monitors():
         print(m['device'], [(_title(h) or _class(h)) for h in windows_on(m['device'])])

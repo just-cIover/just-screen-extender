@@ -91,6 +91,34 @@ class Devices:
         used = {d['slot'] for d in self.data.values()}
         return next((s for s in range(MAX_DEVICES) if s not in used), None)
 
+    def screens_needed(self):
+        """Virtual screens the driver must have: up to the highest one in use (at least 1)."""
+        return max((d['slot'] for d in self.data.values()), default=0) + 1
+
+    def compact(self):
+        """Fills the holes left by forgotten devices: the device on the highest screen moves to the
+        lowest free one, so the driver can drop the screens at the end. Returns the names moved.
+        Call it only while every virtual screen is off."""
+        moved = []
+        while self.data:
+            top = max(self.data, key=lambda k: self.data[k]['slot'])
+            free = self.free_slot()
+            if free is None or free > self.data[top]['slot']:
+                break
+            e = self.data[top]
+            e['slot'] = free
+            # for Windows it's another monitor: resolution and scaling are set again
+            # (the position is restored from 'posizione' when it turns on)
+            e['configurato'] = False
+            if e.get('scala'):
+                e['scala_voluta'] = e['scala']
+            else:  # never seen on: chosen as for a new device
+                e['scala_da_impostare'] = True
+            moved.append(e['nome'])
+        if moved:
+            self.save()
+        return moved
+
     def pair(self, dev_id, name, size, dpr, ip=None):
         """Registers a new device. Returns (token to hand over, replaced entries),
         or (None, []) if too many devices are already paired.

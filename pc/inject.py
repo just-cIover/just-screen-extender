@@ -79,6 +79,10 @@ def _px(rect, nx, ny):
     return x + round(nx * (w - 1)), y + round(ny * (h - 1))
 
 
+TAP_TIME = 0.6   # s: a Pencil touch shorter than this...
+TAP_MOVE = 24    # px: ...that moves less than this is a tap
+
+
 class Pad:
     """Input from one device: maps the coordinates onto its screen and passes everything to the shared
     Injector (Windows accepts a single set of touches for the whole PC)."""
@@ -89,6 +93,8 @@ class Pad:
         self.pen_as_finger = False
         self.last_touch = 0.0  # last touch sent to Windows (time.monotonic)
         self.pen_app = ''  # program under the tip at the last touch-down
+        self.pen_down = None  # (time, x, y) of the last touch-down, to recognize a tap
+        self.pen_tap = False  # the last stroke was a tap (short and still), not a drag
 
     def point(self, nx, ny):
         """Screen coordinates (pixels) of a normalized point, or None if the screen is off."""
@@ -115,6 +121,11 @@ class Pad:
         if not self.rect:
             return None
         x, y = _px(self.rect, nx, ny)
+        if ev == 'd':
+            self.pen_down, self.pen_tap = (time.monotonic(), x, y), False
+        elif ev == 'u' and self.pen_down:
+            t0, x0, y0 = self.pen_down
+            self.pen_tap = time.monotonic() - t0 < TAP_TIME and abs(x - x0) + abs(y - y0) <= TAP_MOVE
         if ev == 'd':
             # automatic: writes only in drawing programs, acts as a finger elsewhere (scrolls and taps)
             ink, self.pen_app = finestre.ink_app_at(x, y) if auto else (True, '')

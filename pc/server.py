@@ -67,6 +67,7 @@ SIDE_TEXT = {'destra': 'a destra', 'sinistra': 'a sinistra', 'sopra': 'sopra', '
 LOW_BATTERY = 15      # % below which I warn that the device battery is almost empty
 MIN_HEIGHT_PT = 768    # minimum screen height for Windows, in points (pixels / scaling)
 DISPLAY_GAP = 3      # minimum seconds between two screen configuration changes
+KEYBOARD_WAIT = 0.4  # s after a Pencil tap before checking whether a text field got the focus
 RELOAD_WAIT = 8      # seconds to wait after restarting the driver
 
 
@@ -243,6 +244,7 @@ class Session:
         self.sent_bytes = 0
         self.auto = qualita.AutoQuality(time.monotonic())
         self.judged = (time.monotonic(), 0, 0)  # (time, frames sent, skipped) at the last judgement
+        self.keyboard_open = False  # the PC asked the device to show its keyboard
 
     @property
     def info(self):
@@ -324,6 +326,20 @@ class Session:
             c.queue.extend(self.gop)
             c.need_key = False
             c.wake.set()
+
+    async def check_keyboard(self):
+        """Pencil tap: if a text cursor is now shown on this device's screen, the device opens its
+        keyboard; if it's gone (tap outside the field), the device closes the keyboard opened from here."""
+        await asyncio.sleep(KEYBOARD_WAIT)  # the program needs a moment to move the focus to the field
+        dev = self.device_name()
+        editing = bool(dev and self.app.caret.editing_on(dev))
+        if editing:
+            if not self.keyboard_open:
+                log('campo di testo toccato con la Pencil: apro la tastiera', self.name)
+            self.notify({'t': 'tastiera', 'apri': True})
+        elif self.keyboard_open:
+            self.notify({'t': 'tastiera', 'apri': False})
+        self.keyboard_open = editing
 
     def notify(self, msg):
         """Message to the device, ahead of the queued video: it arrives right away even on a congested network."""
@@ -450,6 +466,8 @@ class Session:
             if use:  # to the device: whether in this stroke the Pencil writes or acts as a finger (no ink)
                 c.queue.appendleft(json.dumps({'t': 'penna', 'uso': use}))
                 c.wake.set()
+            if d['e'] == 'u' and pad.pen_tap and (pad.pen_as_finger or not self.app.injector.pen.ok):
+                asyncio.create_task(self.check_keyboard())
         elif t == 'ping':
             c.push_text(json.dumps({'t': 'pong', 'ts': d.get('ts'), 'drop': c.dropped,
                                     'restarts': self.capture.restarts}))
@@ -463,6 +481,8 @@ class Session:
             text = d.get('testo')
             if isinstance(text, str) and text:
                 inject.type_text(text)
+                if d.get('tastiera'):  # typed key by key from the device keyboard: no line for each key
+                    return
                 # never the content in the console: for passwords not even the length
                 log('password digitata sul PC' if d.get('segreto') else f'testo digitato sul PC ({len(text)} caratteri)',
                     self.name)
@@ -502,6 +522,7 @@ class App:
         self.last_change = 0.0
         self.awake = False
         self.kick = asyncio.Event()
+        self.caret = finestre.CaretWatcher()  # text cursor: the Pencil tapped a text field?
         self.stop = asyncio.Event()  # orderly shutdown (from the PC window)
         self.pair_fails = []   # times of the wrong PINs (all devices)
         self.pair_block = 0.0  # pairing blocked until this time
@@ -813,18 +834,19 @@ class App:
                             self.ready[k] = False
                         return True
                     log(f'Risoluzione {w}x{h} non disponibile per {s.name}: tengo {m["w"]}x{m["h"]}')
-                # scaling is chosen only for just-paired devices: for the others
-                # I keep what's set in Windows
+                # scaling is chosen only for just-paired devices, or brought back for a device
+                # moved to another virtual screen (compact): for the others I keep what's set in Windows
+                scale = s.info.get('scala_voluta')
                 if s.info.get('scala_da_impostare'):
                     scale = min(200, max(100, round(s.info.get('dpr', 1) * 100 / 25) * 25))
                     # short screens (iPhone in landscape): at least ~768 points tall, otherwise app
                     # menus go off the screen
                     while scale > 100 and h * 100 / scale < MIN_HEIGHT_PT:
                         scale -= 25
-                    if monitors.get_scale(st['device']) != scale:
-                        await self.display_change(f'Imposto il ridimensionamento {scale}% per {s.name}',
-                                                  monitors.set_scale, st['device'], scale)
-                self.devices.update(s.id, configurato=True, scala_da_impostare=False)
+                if scale and monitors.get_scale(st['device']) != scale:
+                    await self.display_change(f'Imposto il ridimensionamento {scale}% per {s.name}',
+                                              monitors.set_scale, st['device'], scale)
+                self.devices.update(s.id, configurato=True, scala_da_impostare=False, scala_voluta=None)
                 return True
             if sl in self.reposition:
                 x, y = self.reposition.pop(sl)
@@ -846,8 +868,10 @@ class App:
                     self.mode_tries.pop(sl, None)
                 # position always up to date: on the next turn-on it goes back where you actually use it
                 geo = [m['x'], m['y'], m['w'], m['h']]
-                if s.info.get('posizione') != geo:
-                    self.devices.update(s.id, posizione=geo)
+                # scaling remembered too: it's brought back if the device moves to another screen
+                sc = monitors.get_scale(st['device'])
+                if s.info.get('posizione') != geo or (sc and s.info.get('scala') != sc):
+                    self.devices.update(s.id, posizione=geo, **({'scala': sc} if sc else {}))
             if not self.ready.get(sl):
                 self.ready[sl] = True
                 s.capture.restart()
@@ -891,7 +915,26 @@ class App:
                 log(f'Schermo di {name} spento')
             self.detach_wait.pop(sl, None)
             return True
-        return False
+        return await self.drop_unused_screens(wanted)
+
+    async def drop_unused_screens(self, wanted):
+        """Virtual screens of forgotten devices: removed from the driver, so they don't stay in
+        Windows' display settings. Only with nobody connected and every virtual screen off;
+        the driver restart is done alone, never together with resolution or scaling changes."""
+        if wanted or any(st['active'] for st in self.slots.values()):
+            return False
+        for name in self.devices.compact():
+            log(f'{name} passa a uno schermo virtuale libero (posizione e ridimensionamento restano)')
+        count, _ = vdd.read_settings()
+        need = self.devices.screens_needed()
+        if count <= need or not vdd.write_settings(count=need):
+            return False
+        await self.display_change(f'Tolgo dal driver gli schermi virtuali non più usati: ne restano {need}',
+                                  vdd.reload)
+        await asyncio.sleep(RELOAD_WAIT)
+        self.last_change = time.monotonic()
+        self.ready.clear()
+        return True
 
     async def reconciler(self):
         while True:
@@ -1099,6 +1142,15 @@ async def ca_certificate(request):
                         headers={'Content-Disposition': 'attachment; filename="Screen Extender.crt"'})
 
 
+async def watch_caret(app):
+    """Windows notices about the text cursor, in their own thread (they need a message loop)."""
+    stop = threading.Event()
+    try:
+        await asyncio.to_thread(app.caret.run, stop)
+    finally:
+        stop.set()
+
+
 async def follow_start():
     """Apps opened from Start appear on the screen where you opened Start."""
     loop = asyncio.get_running_loop()
@@ -1194,6 +1246,7 @@ async def main():
              asyncio.create_task(app.clipboard.watch()),
              asyncio.create_task(panel.watch_window()), asyncio.create_task(watch_addresses(ctx, panel, port)),
              asyncio.create_task(follow_start()), asyncio.create_task(app.watch_edges()),
+             asyncio.create_task(watch_caret(app)),
              asyncio.create_task(app.watch_rest())]
     stopper = asyncio.create_task(app.stop.wait())
     try:

@@ -29,6 +29,7 @@ final class Connection: NSObject, URLSessionWebSocketDelegate {
     var onWhereDone: (() -> Void)?           // another device answered
     var onRest: ((Bool) -> Void)?            // true: the PC is asleep (or gone for a minute), the screen may turn off
     var onWordSelected: (() -> Void)?            // the PC selected the word (double tap)
+    var onKeyboard: ((Bool) -> Void)?             // the Pencil tapped a text field on the PC (true) or left it (false)
     private(set) var ready = false
     private(set) var rtt: Double?          // round-trip delay in ms
     private(set) var pairing = false
@@ -327,6 +328,8 @@ final class Connection: NSObject, URLSessionWebSocketDelegate {
             onClipboard?(m)
         case "penna":
             if let use = m["uso"] as? String { onPenUse?(use) }
+        case "tastiera":
+            onKeyboard?(m["apri"] as? Bool ?? false)
         case "pong":
             if let ts = m["ts"] as? Double, ts >= pingsAfter { rtt = CACurrentMediaTime() * 1000 - ts }
         case "file":

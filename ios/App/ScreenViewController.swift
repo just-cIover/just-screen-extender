@@ -84,6 +84,7 @@ final class ScreenViewController: UIViewController, ConnectionDelegate, UIEditMe
     let connection = Connection()
     private let video = VideoView()
     private let ink = InkView()
+    private let keys = KeyCatcher()  // iPad keyboard toward the PC, opened when the Pencil taps a text field
     private let statusLabel = UILabel()
     private let spinner = UIActivityIndicatorView(style: .large)
     private let toast = UILabel()
@@ -164,6 +165,20 @@ final class ScreenViewController: UIViewController, ConnectionDelegate, UIEditMe
             guard let self else { return }
             self.penFinger = use == "dito"
             if self.penFinger { self.ink.clear() }
+        }
+        // the Pencil tapped a text field on the PC: the iPad keyboard opens and every key goes straight there
+        keys.frame = CGRect(x: 0, y: 0, width: 1, height: 1)
+        keys.isUserInteractionEnabled = false
+        view.addSubview(keys)
+        keys.onText = { [weak self] text in self?.connection.send(["t": "scrivi", "testo": text, "tastiera": true]) }
+        keys.onKey = { [weak self] k in self?.connection.send(["t": "tasto", "k": k]) }
+        connection.onKeyboard = { [weak self] open in
+            guard let self else { return }
+            if open {
+                if !self.keys.isFirstResponder { self.keys.becomeFirstResponder() }
+            } else {
+                self.keys.resignFirstResponder()
+            }
         }
 
         let menu = UIEditMenuInteraction(delegate: self)
@@ -1230,4 +1245,31 @@ extension ScreenViewController: UIGestureRecognizerDelegate {
     func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
         true
     }
+}
+
+/// Invisible receiver of the iPad keyboard (on-screen or attached): what you type goes to the PC
+/// key by key, as on a real keyboard. Autocorrection is off: the text is already on the PC, a correction
+/// replacing a word on the iPad couldn't be repeated there.
+final class KeyCatcher: UIView, UIKeyInput {
+    var onText: ((String) -> Void)?
+    var onKey: ((String) -> Void)?
+    var autocorrectionType: UITextAutocorrectionType = .no
+    var autocapitalizationType: UITextAutocapitalizationType = .none
+    var spellCheckingType: UITextSpellCheckingType = .no
+    var smartQuotesType: UITextSmartQuotesType = .no
+    var smartDashesType: UITextSmartDashesType = .no
+    var smartInsertDeleteType: UITextSmartInsertDeleteType = .no
+
+    override var canBecomeFirstResponder: Bool { true }
+    var hasText: Bool { true }  // the delete key must always work: the text is on the PC
+
+    func insertText(_ text: String) {
+        switch text {
+        case "\n": onKey?("invio")
+        case "\t": onKey?("tab")
+        default: onText?(text)
+        }
+    }
+
+    func deleteBackward() { onKey?("canc") }
 }
