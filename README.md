@@ -12,7 +12,8 @@ device. The full user guide is in Italian: [LEGGIMI.md](LEGGIMI.md).
 
 - **Real extra screens:** a virtual display per device, remembered by Windows (position,
   resolution, scaling). It turns on when you open the app and off 15 s after you close it, and
-  its windows move back to the main monitor.
+  its windows move back to the main monitor. When you forget a device, its virtual screen is
+  removed from the driver too.
 - **Low-latency video:** FFmpeg captures the screen (Desktop Duplication) and encodes H.264 on the
   Intel GPU (Quick Sync), falling back to the CPU (x264). Automatic quality drops a level when the
   device or the network can't keep up.
@@ -22,6 +23,8 @@ device. The full user guide is in Italian: [LEGGIMI.md](LEGGIMI.md).
 - **Input:** touch works like a Windows touchscreen (or as a mouse). Apple Pencil is a real
   Windows Ink pen with pressure and tilt, and acts as a finger outside drawing apps. Two-finger
   zoom on the device only, and portrait mode.
+- **Keyboard on text fields:** tap a text field on the device's screen, with the Pencil or a
+  finger, and the iPad/iPhone keyboard opens; every key goes straight to the PC.
 - **Clipboard and files:** shared clipboard (text and images) both ways; a shared folder for
   files, the share sheet, and drag and drop from other iPad apps straight into Windows programs.
   Uploads show a progress bar with the amount sent, and say so if they stall.

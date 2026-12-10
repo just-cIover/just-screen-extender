@@ -1,7 +1,179 @@
 # Screen Extender
 
-Usa l'iPad (6ª generazione, iPadOS 17), l'iPhone o altri dispositivi come **schermi aggiuntivi** del PC,
-via Wi-Fi (fino a 4 dispositivi insieme, ognuno con il suo schermo).
+Usa un **iPad o un iPhone come monitor aggiuntivo di Windows**, via Wi-Fi, cavo USB o Tailscale.
+Ogni dispositivo ha il suo schermo virtuale (fino a 4 insieme), con tocco, pressione dell'Apple Pencil,
+appunti condivisi e scambio di file.
+
+L'app si chiama **Screen Extender**, sul PC e sui dispositivi. L'interfaccia è in **italiano o inglese**:
+si sceglie dal menu della lingua con le bandiere (🇮🇹 IT / 🇬🇧 GB) nella finestra del PC o nel menu
+dell'app, e vale per il PC e per tutti i dispositivi. Il README in inglese è [README.md](README.md);
+questa guida contiene le stesse informazioni più la [guida all'uso](#guida-alluso) completa.
+
+## Funzioni
+
+- **Schermi aggiuntivi veri:** uno schermo virtuale per dispositivo, ricordato da Windows (posizione,
+  risoluzione, ridimensionamento). Si accende quando apri l'app e si spegne 15 s dopo che l'hai chiusa,
+  e le sue finestre tornano sul monitor principale. Quando dimentichi un dispositivo, anche il suo
+  schermo virtuale viene tolto dal driver.
+- **Video a bassa latenza:** FFmpeg cattura lo schermo (Desktop Duplication) e lo comprime in H.264
+  sulla scheda grafica Intel (Quick Sync), o sul processore (x264) se manca. La qualità automatica
+  scende di un livello quando il dispositivo o la rete non reggono.
+- **Spingi per spostare:** come il Controllo Universale del Mac, spingi il mouse contro il bordo del
+  monitor dalla parte dove si trova l'iPad: il suo schermo si sposta lì e il puntatore ci entra.
+  Con più dispositivi collegati tocchi *Qui* su quello giusto.
+- **Comandi:** il tocco funziona come su un PC touch (o come un mouse). L'Apple Pencil è una vera
+  penna di Windows Ink con pressione e inclinazione, e fuori dai programmi da disegno fa da dito.
+  Zoom con due dita solo sul dispositivo, e modalità verticale.
+- **Tastiera sui campi di testo:** tocca un campo di testo sullo schermo del dispositivo, con la Pencil
+  o con un dito, e si apre la tastiera dell'iPad/iPhone; ogni tasto arriva subito al PC.
+- **Appunti e file:** appunti condivisi (testo e immagini) nei due sensi; una cartella condivisa per i
+  file, il menu Condividi, e il trascinamento dalle altre app dell'iPad direttamente nei programmi di
+  Windows. I caricamenti mostrano una barra con la quantità inviata, e avvisano se si bloccano.
+- **Attento alla sospensione:** quando il PC va in sospensione (coperchio chiuso, standby) il programma
+  ferma il video e i controlli in sottofondo, e i dispositivi smettono di tenere acceso lo schermo.
+  Al risveglio riparte tutto.
+- **Password:** inserisci una password dal Portachiavi dell'iPad nel campo selezionato sul PC, senza
+  passare dagli appunti.
+- **Finestra di controllo sul PC:** PIN di abbinamento, console, temperature di processore, scheda
+  grafica e disco (con LibreHardwareMonitor), batteria dei dispositivi, qualità e file condivisi.
+- **Connessioni:** Wi-Fi di casa, hotspot dell'iPhone (anche via USB) e Tailscale, con passaggio
+  automatico tra gli indirizzi già conosciuti.
+
+## Sicurezza
+
+- Solo HTTPS/WSS (TLS 1.2 o superiore), con un'autorità di certificazione locale creata sul PC
+  (`data\certs\`) e limitata agli indirizzi privati e di Tailscale, così non può essere usata per
+  falsificare altri siti.
+- Ogni dispositivo nuovo si abbina con un PIN di 6 cifre mostrato sul PC, diverso ogni volta, e riceve
+  una sua chiave segreta (tenuta nel Portachiavi di iOS; sul PC resta solo la sua impronta). Al massimo
+  3 richieste di abbinamento aperte insieme; dopo troppi PIN sbagliati gli abbinamenti si bloccano per
+  un po' (10 minuti dopo 20 errori).
+- Le regole del firewall (create al primo avvio, `tools\firewall.ps1`) aprono la porta 8770 solo sulle
+  reti **private** e ai dispositivi della stessa rete locale, più gli indirizzi dell'hotspot dell'iPhone
+  e di Tailscale. Sulle reti pubbliche il PC resta chiuso. Su una rete nuova di casa o di lavoro
+  impostala come privata: *Impostazioni → Rete e Internet → Wi-Fi → nome rete → Rete privata*.
+- La finestra di controllo risponde solo al PC stesso (porta locale 8769): le pagine web aperte sul PC
+  non possono leggerla né comandarla.
+- *Apri qui* apre sul PC solo documenti e file multimediali, mai programmi o script, e i file arrivati
+  dai dispositivi sono marcati come "scaricati da Internet" (SmartScreen, Office).
+- Gli appunti che i gestori di password segnano come privati non vengono mai mandati, e il registro
+  non contiene mai il contenuto di appunti o password.
+
+Tutto quello che è personale (certificati, dispositivi abbinati, impostazioni, registro, file
+condivisi) sta in `data\`, che non va mai su GitHub.
+
+## Requisiti
+
+- Windows 11 (sviluppato su 11; Windows 10 potrebbe funzionare) con scheda grafica Intel per Quick
+  Sync. Senza, usa il processore.
+- Python 3.11 o successivo e i pacchetti di `requirements.txt`.
+- [FFmpeg](https://ffmpeg.org/) nel PATH: `winget install Gyan.FFmpeg`.
+- [Virtual Display Driver](https://github.com/VirtualDrivers/Virtual-Display-Driver): lo scarica e lo
+  installa il programma al primo avvio (con winget, incluso in Windows 11).
+- Microsoft Edge, usato per la finestra di controllo del PC.
+- iPad o iPhone con iOS/iPadOS 17 o successivo: con l'app nativa (installata con AltStore o SideStore)
+  oppure con Safari.
+- Facoltativi: [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor)
+  per le temperature, [Tailscale](https://tailscale.com/) per usarlo fuori casa.
+
+## Installazione
+
+1. Installa Python e FFmpeg, poi apri un terminale nella cartella del programma ed esegui:
+   ```
+   pip install -r requirements.txt
+   ```
+   Scarica i quattro pacchetti Python che servono al server del PC (elencati in `requirements.txt`):
+   - `aiohttp`: il server web a cui si collegano i dispositivi (pagine, video e tocchi via WebSocket);
+   - `cryptography`: crea i certificati del PC per la connessione cifrata HTTPS;
+   - `Pillow`: le immagini negli appunti condivisi;
+   - `pywin32`: l'accesso a Windows (collegamenti nel menu Start, trascinamento dei file condivisi,
+     richiesta dei permessi di amministratore del punto 2).
+
+   pip li aggiunge solo alla tua installazione di Python: nient'altro cambia sul PC e non servono
+   permessi di amministratore.
+2. Avvia il programma con un doppio clic su `avvio.pyw` (senza console, apre la finestra di controllo)
+   o su `Avvia.bat` (con la console). Al primo avvio si configura da solo:
+   - aggiunge **Screen Extender** al menu Start e a clic destro → *Invia a*: da lì in poi basta
+     cercarlo nello Start. I collegamenti si creano una volta sola (e si sistemano se sposti la
+     cartella); cambiare lingua non li tocca;
+   - controlla se ci sono il driver degli schermi virtuali e le regole del firewall. Se ne manca uno,
+     Windows chiede *"Consentire all'app di apportare modifiche al dispositivo?"*: rispondi **Sì**, e
+     il programma installa il driver (con le risoluzioni di `driver\vdd_settings.xml`) e apre la porta
+     8770 solo sulle reti private (vedi [Sicurezza](#sicurezza)). Avanzamento ed esito compaiono nella
+     console della finestra di controllo; i dettagli vanno in `data\setup.log`.
+
+   **Perché servono i permessi di amministratore.** Il programma gira sempre come utente normale. Solo
+   questi due passaggi cambiano Windows per tutti gli utenti, quindi Windows li riserva agli
+   amministratori: installare un driver aggiunge al sistema un dispositivo nuovo (gli schermi
+   virtuali), e le regole del firewall decidono quali connessioni accetta tutto il PC. Succedono una
+   volta sola, con `tools\setup.ps1`, che fa solo la parte che manca; quando ci sono entrambi la
+   richiesta non compare più. Se rispondi *No*, il programma parte lo stesso e lo richiede la volta
+   dopo (senza driver non ci sono schermi virtuali, senza regole del firewall i dispositivi non si
+   collegano). Gli stessi passaggi si possono fare a mano: `driver\Installa driver.bat` e
+   `tools\firewall.ps1`, entrambi da amministratore.
+3. Sul dispositivo:
+   - **App nativa (consigliata):** scarica `ScreenExtender.ipa` dalle [release](../../releases) e
+     installala con AltStore o SideStore. Puoi anche compilarla da solo: il workflow di GitHub Actions
+     produce un `.ipa` senza firma. Apri l'app, scrivi l'indirizzo mostrato nella finestra del PC e
+     inserisci il PIN.
+   - **Safari:** apri `https://<indirizzo-del-pc>:8770`, accetta l'avviso la prima volta (o installa
+     il certificato del PC dal menu), inserisci il PIN, poi *Condividi → Aggiungi alla schermata Home*.
+
+Script facoltativi da amministratore in `tools\`: `sensori.ps1` (temperature con LibreHardwareMonitor,
+protetto da password) e `usb-iphone.ps1` (iPhone via USB mentre il PC resta sul Wi-Fi).
+
+## Usarlo su più reti
+
+Casa, lavoro, l'hotspot del telefono, il Wi-Fi di un amico: ogni PC crea al primo avvio **il suo
+certificato principale**. Installalo una volta su ogni dispositivo (menu → File → *Connessione sicura*)
+e funziona su tutte le reti:
+
+- Su una rete nuova il PC si accorge del nuovo indirizzo entro 30 s e rifà per quell'indirizzo il
+  certificato del server, firmato dallo stesso certificato principale. I dispositivi lo accettano
+  senza reinstallare niente.
+- Le reti già usate restano nel certificato (fino a 16, togliendo quelle inutilizzate da più tempo),
+  quindi passare avanti e indietro tra casa e lavoro non cambia niente.
+- Gli indirizzi dell'hotspot dell'iPhone (172.20.10.x, uguali su ogni iPhone) sono inclusi fin
+  dall'inizio. L'app nativa cerca il PC anche lì e sugli indirizzi già visti quando quello solito
+  non risponde.
+- Sono ammessi solo indirizzi privati (10.x, 172.16–31.x, 192.168.x) e Tailscale (100.64.0.0/10):
+  il certificato principale è limitato a questi per come è fatto.
+
+La regola del firewall apre la porta solo sulle reti **private**, più l'hotspot dell'iPhone e
+Tailscale su qualsiasi rete. Su un Wi-Fi nuovo di casa o di lavoro, segnalo come privato in Windows
+(*Impostazioni → Rete e Internet → Wi-Fi → nome rete → Rete privata*). Alcune reti di lavoro o
+pubbliche isolano i dispositivi tra loro: lì usa l'hotspot, il cavo USB o Tailscale.
+
+## Struttura del progetto
+
+```
+avvio.pyw, Avvia.bat   avviano il server e la finestra di controllo
+pc\                    server del PC (Python, aiohttp)
+  web\                 app web per Safari
+  panel\               finestra di controllo del PC
+ios\                   app nativa per iPad/iPhone (Swift, XcodeGen; compilata da GitHub Actions)
+driver\                installazione del driver degli schermi virtuali
+tools\                 script da amministratore: configurazione al primo avvio, firewall, sensori, USB
+data\                  i tuoi dati, creata al primo avvio (mai su GitHub)
+```
+
+Il dettaglio di cartelle e file è in [Cartelle](#cartelle).
+
+## Riconoscimenti
+
+- [Virtual Display Driver](https://github.com/VirtualDrivers/Virtual-Display-Driver) per gli schermi virtuali
+- [FFmpeg](https://ffmpeg.org/) per la cattura e la compressione del video
+- [aiohttp](https://github.com/aio-libs/aiohttp), [cryptography](https://github.com/pyca/cryptography),
+  [Pillow](https://github.com/python-pillow/Pillow) e [pywin32](https://github.com/mhammond/pywin32)
+- [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) per le temperature
+
+## Licenza
+
+[MIT](LICENSE)
+
+---
+
+# Guida all'uso
 
 ## Uso quotidiano
 
@@ -35,21 +207,6 @@ da un punto cambia anche sul PC e sugli altri dispositivi collegati, e viene ric
 `data\config.json`). La prima volta vale quella di Windows. Un dispositivo nuovo, prima del PIN, usa la
 lingua del PC e la può cambiare solo per sé.
 
-## Sicurezza
-
-- Connessione cifrata (HTTPS, TLS 1.2 o superiore) con un certificato creato sul PC (`data\certs\`).
-- PIN diverso per ogni dispositivo nuovo; al massimo 3 richieste di abbinamento aperte; dopo 20
-  PIN sbagliati gli abbinamenti si bloccano per 10 minuti.
-- La finestra di controllo risponde solo a sé stessa (porta locale 8769): le pagine web aperte
-  sul PC non possono leggerla né comandarla.
-- *Apri qui* apre sul PC solo documenti e file multimediali, mai programmi o script. I file
-  arrivati dai dispositivi sono marcati come "scaricati da Internet" (SmartScreen, Office).
-
-- Firewall (`tools\firewall.ps1`, da amministratore): la porta 8770 è aperta solo sulle reti
-  **Private** e solo ai dispositivi della stessa rete locale. Su una rete nuova (es. l'hotspot del
-  telefono) impostala come privata: *Impostazioni → Rete e Internet → Wi-Fi → nome rete → Rete
-  privata*, altrimenti i dispositivi non si collegano. Sulle reti pubbliche il PC resta chiuso.
-
 ## Più dispositivi e chiusura dell'app
 
 - Ogni dispositivo ha il suo schermo virtuale, sempre lo stesso: Windows ricorda per ognuno
@@ -63,6 +220,10 @@ lingua del PC e la può cambiare solo per sé.
 - Finché un dispositivo è collegato, il PC non va in standby e non spegne gli schermi.
 - Quando chiudi la finestra del server, tutte le finestre tornano sul monitor principale.
 - Elenco dei dispositivi abbinati: `data\dispositivi.json`. Per dimenticarli tutti, cancellalo.
+- Quando dimentichi un dispositivo dalla finestra del PC, anche il suo schermo virtuale viene tolto dal
+  driver, così non resta nelle impostazioni dello schermo di Windows. Se era in mezzo, il dispositivo
+  sull'ultimo schermo prende il suo posto e mantiene posizione e ridimensionamento. Succede quando
+  nessun dispositivo è collegato: gli schermi virtuali si spengono e riaccendono un attimo, una volta.
 Per cambiare posizione o risoluzione: *Impostazioni Windows → Sistema → Schermo*
 (l'iPad è lo schermo "2", risoluzione consigliata 2048×1536 con ridimensionamento 200%).
 
@@ -252,6 +413,11 @@ Menu → **Inserisci password…**: tocca prima sul PC il campo della password, 
 la password salvata con la chiave sopra la tastiera (Face ID). Viene digitata solo in quel campo:
 niente appunti, niente console. Con il nome utente compilato scrive nome, Tab e password.
 **Scrivi sul PC…** fa lo stesso con un testo qualsiasi (accenti ed emoji compresi).
+
+**Tastiera sui campi di testo** (app nativa): tocca un campo di testo sullo schermo del dispositivo,
+con la Pencil o con un dito, e si apre da sola la tastiera dell'iPad/iPhone. Ogni tasto arriva subito
+al PC, compresi cancella e invio; toccando fuori dal campo la tastiera si chiude. Funziona anche con
+una tastiera collegata all'iPad. La correzione automatica è spenta: il testo è già sul PC.
 
 ## Selezionare e copiare
 
